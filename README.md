@@ -64,15 +64,18 @@ Si el token falta o es inválido, o el usuario aún no tiene username, el handsh
 | servidor → cliente | `sala:presencia` | `{ salaId, usuarios: [{ uid, username, nombre, foto }] }` | al unirse, salir o desconectarse alguien |
 | servidor → cliente | `sala:actualizada` | `{ sala }` | a los participantes de la sala editada, incluido el anfitrión si está conectado |
 | servidor → cliente | `sala:eliminada` | `{ salaId }` | a los participantes de la sala eliminada, antes de retirarlos de ella |
-| cliente → servidor | `rtc:unirse` | `{ salaId }` | ack `{ pares: [{ socketId, uid, nombre, foto }] }` (los demás de la llamada); `FORBIDDEN` si no hizo `sala:unirse` |
-| servidor → cliente | `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto }` | a los pares que ya estaban en la llamada |
+| cliente → servidor | `rtc:unirse` | `{ salaId, audio?, video? }` (booleanos, por defecto `false`) | ack `{ pares: [{ socketId, uid, nombre, foto, audio, video }] }` (los demás de la llamada); `FORBIDDEN` si no hizo `sala:unirse` |
+| servidor → cliente | `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto, audio, video }` | a los pares que ya estaban en la llamada |
 | cliente → servidor | `rtc:senal` | `{ salaId, para, descripcion? , candidato? }` (exactamente uno, objeto) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`para` fuera de la llamada o payload inválido) |
 | servidor → cliente | `rtc:senal` | `{ salaId, de, descripcion? \| candidato? }` | solo al socket `para`; `de` es el `socket.id` del emisor |
-| servidor → cliente | `rtc:par-salio` | `{ salaId, socketId }` | a los que quedan en la llamada, al salir (`sala:salir`, desconexión o sala eliminada) |
+| cliente → servidor | `rtc:medios` | `{ salaId, audio, video }` (booleanos obligatorios) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`audio`/`video` no booleanos) |
+| servidor → cliente | `rtc:medios` | `{ salaId, socketId, uid, audio, video }` | a los demás de la llamada, al cambiar micrófono/cámara |
+| cliente → servidor | `rtc:salir` | `{ salaId }` | sale solo de la llamada y sigue en la sala/chat; ack `{ ok: true }`; `VALIDATION_ERROR` (campo `salaId`) |
+| servidor → cliente | `rtc:par-salio` | `{ salaId, socketId, nombre }` | a los que quedan en la llamada, al salir (`rtc:salir`, `sala:salir`, desconexión, cuenta eliminada o sala eliminada) |
 
 ### Llamada WebRTC (malla P2P)
 
-El servidor solo señaliza; el audio/video va directo entre pares. Los pares se identifican por `socket.id`. Quien entra crea las ofertas hacia los pares existentes (así no hay glare). Cada evento de Socket.IO admite hasta 64 KB (`maxHttpBufferSize`); un SDP mayor cierra la conexión. Los servidores ICE se piden con `GET /api/rtc/ice-servers` (requiere sesión).
+El servidor solo señaliza; el audio/video va directo entre pares. Los pares se identifican por `socket.id`. Quien entra crea las ofertas hacia los pares existentes (así no hay glare). Cada evento de Socket.IO admite hasta 64 KB (`maxHttpBufferSize`); un SDP mayor cierra la conexión. Si el usuario niega permisos de cámara/micrófono puede unirse a la llamada solo para recibir (`rtc:unirse` sin enviar medios) o quedarse solo en el chat. Los servidores ICE se piden con `GET /api/rtc/ice-servers` (requiere sesión).
 
 ```mermaid
 sequenceDiagram
