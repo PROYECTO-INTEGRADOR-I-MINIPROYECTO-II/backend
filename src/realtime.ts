@@ -99,11 +99,12 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
     }
     const grupo = grupoRtc(salaId);
     try {
-      const yaEstaba = socket.rooms.has(grupo);
       const pares = (await servidor.in(grupo).fetchSockets())
         .filter((s) => s.id !== socket.id)
         .map((s) => ({ socketId: s.id, uid: (s.data as Datos).uid, nombre: (s.data as Datos).nombre, foto: (s.data as Datos).foto }));
       if (!socket.rooms.has(canal(salaId))) return responder(ack, error('FORBIDDEN', 'Primero únete a la sala.'));
+      // Sin await entre comprobar y unir: dos rtc:unirse concurrentes no duplican par-nuevo. Asume una sola instancia (adapter en memoria).
+      const yaEstaba = socket.rooms.has(grupo);
       await socket.join(grupo);
       if (!yaEstaba) socket.to(grupo).emit('rtc:par-nuevo', { salaId, socketId: socket.id, uid, nombre, foto: (socket.data as Datos).foto });
       responder(ack, { pares });
@@ -153,7 +154,7 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
 
 export function iniciarTiempoReal(server: http.Server) {
   // Misma regla que app.ts: sin CORS_ORIGIN no se permite ningún origen.
-  const servidor = new Server(server, { maxHttpBufferSize: 16 * 1024, cors: { origin: process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()) ?? false } });
+  const servidor = new Server(server, { maxHttpBufferSize: 64 * 1024, cors: { origin: process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()) ?? false } });
   io = servidor;
 
   const observaciones = new Map<string, Observacion>();

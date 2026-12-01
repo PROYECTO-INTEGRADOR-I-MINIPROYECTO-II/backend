@@ -72,7 +72,7 @@ Si el token falta o es inválido, o el usuario aún no tiene username, el handsh
 
 ### Llamada WebRTC (malla P2P)
 
-El servidor solo señaliza; el audio/video va directo entre pares. Los pares se identifican por `socket.id`. Quien entra crea las ofertas hacia los pares existentes (así no hay glare). Los servidores ICE se piden con `GET /api/rtc/ice-servers` (requiere sesión).
+El servidor solo señaliza; el audio/video va directo entre pares. Los pares se identifican por `socket.id`. Quien entra crea las ofertas hacia los pares existentes (así no hay glare). Cada evento de Socket.IO admite hasta 64 KB (`maxHttpBufferSize`); un SDP mayor cierra la conexión. Los servidores ICE se piden con `GET /api/rtc/ice-servers` (requiere sesión).
 
 ```mermaid
 sequenceDiagram
