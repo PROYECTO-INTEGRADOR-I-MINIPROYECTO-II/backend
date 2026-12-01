@@ -430,7 +430,7 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
       expect((await emitir(bea.socket, 'rtc:salir', { salaId: '../x' })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'salaId' });
       const aviso = siguiente(ana.socket, 'rtc:par-salio');
       expect(await emitir(bea.socket, 'rtc:salir', { salaId: sala })).toEqual({ ok: true });
-      expect(await aviso).toEqual({ salaId: sala, socketId: bea.socket.id });
+      expect(await aviso).toEqual({ salaId: sala, socketId: bea.socket.id, nombre: bea.nombre });
       const senal = { salaId: sala, candidato: { candidate: 'c' } };
       expect((await emitir(bea.socket, 'rtc:senal', { ...senal, para: ana.socket.id })).error.code).toBe('FORBIDDEN');
       expect((await emitir(ana.socket, 'rtc:senal', { ...senal, para: bea.socket.id })).error.code).toBe('VALIDATION_ERROR');
@@ -451,7 +451,7 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
       const aviso = siguiente(ana.socket, 'rtc:par-salio');
       const id = bea.socket.id;
       desconectarUsuario(bea.uid);
-      expect(await aviso).toEqual({ salaId: sala, socketId: id });
+      expect(await aviso).toEqual({ salaId: sala, socketId: id, nombre: bea.nombre });
     });
   });
 });
