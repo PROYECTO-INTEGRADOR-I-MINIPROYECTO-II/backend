@@ -3,7 +3,7 @@
   "info": {
     "title": "Synk API",
     "version": "0.1.0",
-    "description": "API de Synk (salas de estudio)\n\n### Socket.IO\n\nEl servicio de tiempo real recibe `auth: { token }` con un ID token de Firebase. En una reconexión, el cliente vuelve a emitir `sala:unirse`; la respuesta incluye el historial reciente.\n\n| Evento | Datos | Destino |\n| --- | --- | --- |\n| `sala:unirse` | `{ id }` | Servidor. Ack `{ sala, rol, mensajes, hayMas }` |\n| `sala:salir` | `{ id }` | Servidor. Ack `{ ok: true }` |\n| `mensaje:enviar` | `{ salaId, texto }` | Servidor. Ack `{ mensaje }` tras guardar en Firestore |\n| `mensaje:nuevo` | `{ id, salaId, uid, autor, texto, creado }` | Participantes de la sala, incluido el emisor |\n| `sala:presencia` | `{ salaId, usuarios: [{ uid, username, nombre, foto }] }` | Participantes de la sala |\n| `sala:actualizada` | `{ sala }` | Participantes de la sala editada |\n| `sala:eliminada` | `{ salaId }` | Participantes de la sala, antes de retirarlos de ella |\n\nLos errores de los eventos llegan en el ack como `{ error: { code, message, campo? } }`."
+    "description": "API de Synk (salas de estudio)\n\n### Socket.IO\n\nEl servicio de tiempo real recibe `auth: { token }` con un ID token de Firebase. En una reconexión, el cliente vuelve a emitir `sala:unirse`; la respuesta incluye el historial reciente.\n\n| Evento | Datos | Destino |\n| --- | --- | --- |\n| `sala:unirse` | `{ id }` | Servidor. Ack `{ sala, rol, mensajes, hayMas }` |\n| `sala:salir` | `{ id }` | Servidor. Ack `{ ok: true }` |\n| `mensaje:enviar` | `{ salaId, texto }` | Servidor. Ack `{ mensaje }` tras guardar en Firestore |\n| `mensaje:nuevo` | `{ id, salaId, uid, autor, texto, creado }` | Participantes de la sala, incluido el emisor |\n| `sala:presencia` | `{ salaId, usuarios: [{ uid, username, nombre, foto }] }` | Participantes de la sala |\n| `sala:actualizada` | `{ sala }` | Participantes de la sala editada |\n| `sala:eliminada` | `{ salaId }` | Participantes de la sala, antes de retirarlos de ella |\n| `rtc:unirse` | `{ salaId }` | Servidor (exige `sala:unirse` previo). Ack `{ pares: [{ socketId, uid, nombre, foto }] }` |\n| `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto }` | Pares que ya estaban en la llamada |\n| `rtc:senal` | Cliente: `{ salaId, para, descripcion? , candidato? }` (solo uno). Servidor: `{ salaId, de, descripcion? \\| candidato? }` | Servidor la reenvía al socket `para`. Ack `{ ok: true }` |\n| `rtc:par-salio` | `{ salaId, socketId }` | Pares que quedan en la llamada |\n\nLos errores de los eventos llegan en el ack como `{ error: { code, message, campo? } }`."
   },
   "paths": {
     "/api/health": {
@@ -1218,6 +1218,78 @@
           }
         },
         "description": "Si el historial inicial llega en el ack de sala:unirse, use el creado e id del primer mensaje como antes y antesId."
+      }
+    },
+    "/api/rtc/ice-servers": {
+      "get": {
+        "summary": "Servidores ICE (STUN/TURN) para WebRTC",
+        "tags": [
+          "Tiempo real"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "STUN siempre; TURN solo si el servidor tiene TURN_URLS, TURN_USERNAME y TURN_CREDENTIAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "iceServers"
+                  ],
+                  "properties": {
+                    "iceServers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "urls"
+                        ],
+                        "properties": {
+                          "urls": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "credential": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "iceServers": [
+                    {
+                      "urls": [
+                        "stun:stun.l.google.com:19302"
+                      ]
+                    },
+                    {
+                      "urls": [
+                        "turn:turn.ejemplo.com:3478"
+                      ],
+                      "username": "usuario",
+                      "credential": "secreto"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
       }
     }
   },

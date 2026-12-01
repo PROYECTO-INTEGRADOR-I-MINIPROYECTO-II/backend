@@ -64,6 +64,37 @@ Si el token falta o es inválido, o el usuario aún no tiene username, el handsh
 | servidor → cliente | `sala:presencia` | `{ salaId, usuarios: [{ uid, username, nombre, foto }] }` | al unirse, salir o desconectarse alguien |
 | servidor → cliente | `sala:actualizada` | `{ sala }` | a los participantes de la sala editada, incluido el anfitrión si está conectado |
 | servidor → cliente | `sala:eliminada` | `{ salaId }` | a los participantes de la sala eliminada, antes de retirarlos de ella |
+| cliente → servidor | `rtc:unirse` | `{ salaId }` | ack `{ pares: [{ socketId, uid, nombre, foto }] }` (los demás de la llamada); `FORBIDDEN` si no hizo `sala:unirse` |
+| servidor → cliente | `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto }` | a los pares que ya estaban en la llamada |
+| cliente → servidor | `rtc:senal` | `{ salaId, para, descripcion? , candidato? }` (exactamente uno, objeto) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`para` fuera de la llamada o payload inválido) |
+| servidor → cliente | `rtc:senal` | `{ salaId, de, descripcion? \| candidato? }` | solo al socket `para`; `de` es el `socket.id` del emisor |
+| servidor → cliente | `rtc:par-salio` | `{ salaId, socketId }` | a los que quedan en la llamada, al salir (`sala:salir`, desconexión o sala eliminada) |
+
+### Llamada WebRTC (malla P2P)
+
+El servidor solo señaliza; el audio/video va directo entre pares. Los pares se identifican por `socket.id`. Quien entra crea las ofertas hacia los pares existentes (así no hay glare). Cada evento de Socket.IO admite hasta 64 KB (`maxHttpBufferSize`); un SDP mayor cierra la conexión. Los servidores ICE se piden con `GET /api/rtc/ice-servers` (requiere sesión).
+
+```mermaid
+sequenceDiagram
+  participant A as A (ya en la llamada)
+  participant S as Servidor
+  participant B as B (entra)
+  B->>S: rtc:unirse
+  S-->>B: ack pares [A]
+  S->>A: rtc:par-nuevo (B)
+  B->>S: rtc:senal (oferta, para A)
+  S->>A: rtc:senal (oferta, de B)
+  A->>S: rtc:senal (respuesta, para B)
+  S->>B: rtc:senal (respuesta, de A)
+  A->>S: rtc:senal (candidato ICE)
+  S->>B: rtc:senal (candidato ICE)
+  B->>S: rtc:senal (candidato ICE)
+  S->>A: rtc:senal (candidato ICE)
+  B--xS: sale o se desconecta
+  S->>A: rtc:par-salio (B)
+```
+
+Variables de entorno: `STUN_URLS` (coma-separado, por defecto `stun:stun.l.google.com:19302`) y, para TURN, `TURN_URLS`, `TURN_USERNAME` y `TURN_CREDENTIAL` (se incluye solo si están las tres).
 
 Los mensajes se guardan en `rooms/{salaId}/messages`. Para pedir más historial a partir del ack de `sala:unirse`, use `creado` e `id` de su primer mensaje como `antes` y `antesId`. La API devuelve `siguiente` con ambos parámetros, o `null` cuando se agota el historial. Si se envía solo `antes`, se devuelven los mensajes estrictamente anteriores a esa fecha.
 

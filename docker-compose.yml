@@ -5,6 +5,10 @@ services:
       - "3000:3000"
     environment:
       REALTIME_URL: http://tiempo-real:3001
+      STUN_URLS: ${STUN_URLS:-stun:stun.l.google.com:19302}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_USERNAME: ${TURN_USERNAME:-}
+      TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
     env_file:
       - path: .env
         required: false

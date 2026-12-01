@@ -14,6 +14,8 @@ type Observacion = { sala: Sala | null; cancelar: () => void };
 
 const PREFIJO_SALA = 'sala:';
 const canal = (id: string) => PREFIJO_SALA + id;
+const PREFIJO_RTC = 'rtc:';
+const grupoRtc = (id: string) => PREFIJO_RTC + id;
 
 let io: Server | undefined;
 
@@ -81,11 +83,51 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
     const limpio = idSala(payload);
     if (!limpio) return responder(ack, error('VALIDATION_ERROR', 'Indica un ID de sala válido.', 'id'));
     try {
+      await socket.leave(grupoRtc(limpio));
       await socket.leave(canal(limpio));
       responder(ack, { ok: true });
     } catch (err) {
       responder(ack, dbError(err));
     }
+  });
+
+  // Señalización WebRTC en malla: quien entra crea las ofertas hacia los pares existentes (sin glare).
+  socket.on('rtc:unirse', async (payload: unknown, ack: unknown) => {
+    const { salaId } = objeto(payload);
+    if (typeof salaId !== 'string' || !socket.rooms.has(canal(salaId))) {
+      return responder(ack, error('FORBIDDEN', 'Primero únete a la sala.'));
+    }
+    const grupo = grupoRtc(salaId);
+    try {
+      const pares = (await servidor.in(grupo).fetchSockets())
+        .filter((s) => s.id !== socket.id)
+        .map((s) => ({ socketId: s.id, uid: (s.data as Datos).uid, nombre: (s.data as Datos).nombre, foto: (s.data as Datos).foto }));
+      if (!socket.rooms.has(canal(salaId))) return responder(ack, error('FORBIDDEN', 'Primero únete a la sala.'));
+      // Sin await entre comprobar y unir: dos rtc:unirse concurrentes no duplican par-nuevo. Asume una sola instancia (adapter en memoria).
+      const yaEstaba = socket.rooms.has(grupo);
+      await socket.join(grupo);
+      if (!yaEstaba) socket.to(grupo).emit('rtc:par-nuevo', { salaId, socketId: socket.id, uid, nombre, foto: (socket.data as Datos).foto });
+      responder(ack, { pares });
+    } catch (err) {
+      responder(ack, dbError(err));
+    }
+  });
+
+  socket.on('rtc:senal', (payload: unknown, ack: unknown) => {
+    const { salaId, para, descripcion, candidato } = objeto(payload);
+    if (typeof salaId !== 'string' || !socket.rooms.has(grupoRtc(salaId))) {
+      return responder(ack, error('FORBIDDEN', 'Primero únete a la llamada.'));
+    }
+    if (typeof para !== 'string' || !servidor.of('/').adapter.rooms.get(grupoRtc(salaId))?.has(para)) {
+      return responder(ack, error('VALIDATION_ERROR', 'El destinatario no está en la llamada.', 'para'));
+    }
+    const esDescripcion = typeof descripcion === 'object' && descripcion !== null;
+    const esCandidato = typeof candidato === 'object' && candidato !== null;
+    if (esDescripcion === esCandidato) {
+      return responder(ack, error('VALIDATION_ERROR', 'Envía solo una descripción o un candidato.', 'descripcion'));
+    }
+    servidor.to(para).emit('rtc:senal', { salaId, de: socket.id, ...(esDescripcion ? { descripcion } : { candidato }) });
+    responder(ack, { ok: true });
   });
 
   socket.on('mensaje:enviar', async (payload: unknown, ack: unknown) => {
@@ -112,12 +154,15 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
 
 export function iniciarTiempoReal(server: http.Server) {
   // Misma regla que app.ts: sin CORS_ORIGIN no se permite ningún origen.
-  const servidor = new Server(server, { maxHttpBufferSize: 16 * 1024, cors: { origin: process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()) ?? false } });
+  const servidor = new Server(server, { maxHttpBufferSize: 64 * 1024, cors: { origin: process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()) ?? false } });
   io = servidor;
 
   const observaciones = new Map<string, Observacion>();
   const adapter = servidor.of('/').adapter;
-  adapter.on('leave-room', (grupo: string) => {
+  adapter.on('leave-room', (grupo: string, socketId: string) => {
+    if (grupo.startsWith(PREFIJO_RTC)) {
+      servidor.to(grupo).emit('rtc:par-salio', { salaId: grupo.slice(PREFIJO_RTC.length), socketId });
+    }
     if (grupo.startsWith(PREFIJO_SALA) && adapter.rooms.get(grupo)?.size) {
       void presencia(servidor, grupo.slice(PREFIJO_SALA.length));
     }
@@ -167,7 +212,7 @@ export function iniciarTiempoReal(server: http.Server) {
           observacion.sala = actual;
           if (!actual) {
             servidor.to(grupo).emit('sala:eliminada', { salaId: sala.id });
-            servidor.in(grupo).socketsLeave(grupo);
+            servidor.in(grupo).socketsLeave([grupo, grupoRtc(sala.id)]);
           } else if (actual.nombre !== anterior?.nombre || actual.descripcion !== anterior?.descripcion) {
             servidor.to(grupo).emit('sala:actualizada', { sala: actual });
           }
