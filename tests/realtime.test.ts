@@ -291,8 +291,40 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
       expect(await emitir(ana.socket, 'rtc:unirse', { salaId: sala })).toEqual({ pares: [] });
       const nuevo = siguiente(ana.socket, 'rtc:par-nuevo');
       const ack = await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
-      expect(ack.pares).toEqual([{ socketId: ana.socket.id, uid: ana.uid, nombre: ana.nombre, foto: null }]);
-      expect(await nuevo).toEqual({ salaId: sala, socketId: bea.socket.id, uid: bea.uid, nombre: bea.nombre, foto: null });
+      expect(ack.pares).toEqual([{ socketId: ana.socket.id, uid: ana.uid, nombre: ana.nombre, foto: null, audio: false, video: false }]);
+      expect(await nuevo).toEqual({ salaId: sala, socketId: bea.socket.id, uid: bea.uid, nombre: bea.nombre, foto: null, audio: false, video: false });
+    });
+
+    it('incluye el estado inicial de micrófono y cámara en el ack y en rtc:par-nuevo', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala, audio: true, video: 'si' });
+      const nuevo = siguiente(ana.socket, 'rtc:par-nuevo');
+      const ack = await emitir(bea.socket, 'rtc:unirse', { salaId: sala, audio: false, video: true });
+      expect(ack.pares).toMatchObject([{ socketId: ana.socket.id, audio: true, video: false }]);
+      expect(await nuevo).toMatchObject({ socketId: bea.socket.id, audio: false, video: true });
+      const ack2 = await emitir(cai.socket, 'rtc:unirse', { salaId: sala });
+      expect(ack2.pares).toMatchObject([{ audio: true, video: false }, { audio: false, video: true }]);
+    });
+
+    it('rtc:medios actualiza el estado y avisa a los demás, no al emisor', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      for (const u of [ana, bea]) await emitir(u.socket, 'rtc:unirse', { salaId: sala });
+      let propio = false;
+      ana.socket.on('rtc:medios', () => (propio = true));
+      const aviso = siguiente(bea.socket, 'rtc:medios');
+      expect(await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true, video: false })).toEqual({ ok: true });
+      expect(await aviso).toEqual({ salaId: sala, socketId: ana.socket.id, uid: ana.uid, audio: true, video: false });
+      expect(propio).toBe(false);
+      const ack = await emitir(cai.socket, 'rtc:unirse', { salaId: sala });
+      expect(ack.pares).toMatchObject([{ uid: ana.uid, audio: true, video: false }, { uid: bea.uid, audio: false, video: false }]);
+    });
+
+    it('rtc:medios valida el payload y exige estar en la llamada', async () => {
+      const { sala, todos: [ana] } = await llamada(1);
+      expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true, video: true })).error.code).toBe('FORBIDDEN');
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: 'x', video: true })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'audio' });
+      expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'video' });
     });
 
     it('rtc:unirse repetido (incluso concurrente) no duplica par-nuevo', async () => {
@@ -374,7 +406,7 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
 
       const aviso = siguiente(ana.socket, 'rtc:par-salio');
       await emitir(bea.socket, 'sala:salir', { id: sala });
-      expect(await aviso).toEqual({ salaId: sala, socketId: idBea });
+      expect(await aviso).toEqual({ salaId: sala, socketId: idBea, nombre: bea.nombre });
       expect((await emitir(bea.socket, 'rtc:senal', { salaId: sala, para: ana.socket.id, candidato: {} })).error.code).toBe('FORBIDDEN');
 
       const aviso2 = siguiente(ana.socket, 'rtc:par-salio');
