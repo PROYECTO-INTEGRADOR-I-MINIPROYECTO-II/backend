@@ -111,6 +111,7 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
       socket.data.medios = { ...socket.data.medios, [salaId]: medios };
       await socket.join(grupo);
       if (!yaEstaba) socket.to(grupo).emit('rtc:par-nuevo', { salaId, socketId: socket.id, uid, nombre, foto: (socket.data as Datos).foto, ...medios });
+      else socket.to(grupo).emit('rtc:medios', { salaId, socketId: socket.id, uid, ...medios });
       responder(ack, { pares });
     } catch (err) {
       responder(ack, dbError(err));
