@@ -295,6 +295,42 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
       expect(await nuevo).toEqual({ salaId: sala, socketId: bea.socket.id, uid: bea.uid, nombre: bea.nombre, foto: null });
     });
 
+    it('rtc:unirse repetido (incluso concurrente) no duplica par-nuevo', async () => {
+      const { sala, todos: [ana, bea] } = await llamada(2);
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      const nuevos: string[] = [];
+      ana.socket.on('rtc:par-nuevo', (p) => nuevos.push(p.socketId));
+      await Promise.all([emitir(bea.socket, 'rtc:unirse', { salaId: sala }), emitir(bea.socket, 'rtc:unirse', { salaId: sala })]);
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      await pausa();
+      expect(nuevos).toEqual([bea.socket.id]);
+    });
+
+    it('con 4 participantes y orden mezclado cada uno recibe sus avisos', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      const dan = await usuario('dan@x.com', 'dan');
+      await emitir(dan.socket, 'sala:unirse', { id: sala });
+      const todos = [ana, bea, cai, dan];
+      const ids = new Map(todos.map((u) => [u, u.socket.id!]));
+      const id = (u: (typeof todos)[number]) => ids.get(u)!;
+      const ev = new Map(todos.map((u) => [id(u), [] as string[]]));
+      for (const u of todos) {
+        u.socket.on('rtc:par-nuevo', (p) => ev.get(id(u))!.push('+' + p.socketId));
+        u.socket.on('rtc:par-salio', (p) => ev.get(id(u))!.push('-' + p.socketId));
+      }
+      await emitir(cai.socket, 'rtc:unirse', { salaId: sala });
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      await emitir(dan.socket, 'rtc:unirse', { salaId: sala });
+      await emitir(ana.socket, 'sala:salir', { id: sala });
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      cai.socket.close();
+      await pausa();
+      expect(ev.get(id(cai))).toEqual(['+' + id(ana), '+' + id(dan), '-' + id(ana)].concat('+' + id(bea)));
+      expect(ev.get(id(ana))).toEqual(['+' + id(dan)]);
+      expect(ev.get(id(dan))).toEqual(['-' + id(ana), '+' + id(bea), '-' + id(cai)]);
+      expect(ev.get(id(bea))).toEqual(['-' + id(cai)]);
+    });
+
     it('reenvía oferta, respuesta y candidato solo al destinatario', async () => {
       const { sala, todos: [ana, bea, cai] } = await llamada(3);
       for (const u of [ana, bea, cai]) await emitir(u.socket, 'rtc:unirse', { salaId: sala });
