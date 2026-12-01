@@ -64,11 +64,13 @@ Si el token falta o es inválido, o el usuario aún no tiene username, el handsh
 | servidor → cliente | `sala:presencia` | `{ salaId, usuarios: [{ uid, username, nombre, foto }] }` | al unirse, salir o desconectarse alguien |
 | servidor → cliente | `sala:actualizada` | `{ sala }` | a los participantes de la sala editada, incluido el anfitrión si está conectado |
 | servidor → cliente | `sala:eliminada` | `{ salaId }` | a los participantes de la sala eliminada, antes de retirarlos de ella |
-| cliente → servidor | `rtc:unirse` | `{ salaId }` | ack `{ pares: [{ socketId, uid, nombre, foto }] }` (los demás de la llamada); `FORBIDDEN` si no hizo `sala:unirse` |
-| servidor → cliente | `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto }` | a los pares que ya estaban en la llamada |
+| cliente → servidor | `rtc:unirse` | `{ salaId, audio?, video? }` (booleanos, por defecto `false`) | ack `{ pares: [{ socketId, uid, nombre, foto, audio, video }] }` (los demás de la llamada); `FORBIDDEN` si no hizo `sala:unirse` |
+| servidor → cliente | `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto, audio, video }` | a los pares que ya estaban en la llamada |
 | cliente → servidor | `rtc:senal` | `{ salaId, para, descripcion? , candidato? }` (exactamente uno, objeto) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`para` fuera de la llamada o payload inválido) |
 | servidor → cliente | `rtc:senal` | `{ salaId, de, descripcion? \| candidato? }` | solo al socket `para`; `de` es el `socket.id` del emisor |
-| servidor → cliente | `rtc:par-salio` | `{ salaId, socketId }` | a los que quedan en la llamada, al salir (`sala:salir`, desconexión o sala eliminada) |
+| cliente → servidor | `rtc:medios` | `{ salaId, audio, video }` (booleanos obligatorios) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`audio`/`video` no booleanos) |
+| servidor → cliente | `rtc:medios` | `{ salaId, socketId, uid, audio, video }` | a los demás de la llamada, al cambiar micrófono/cámara |
+| servidor → cliente | `rtc:par-salio` | `{ salaId, socketId, nombre }` | a los que quedan en la llamada, al salir (`sala:salir`, desconexión o sala eliminada) |
 
 ### Llamada WebRTC (malla P2P)
 
