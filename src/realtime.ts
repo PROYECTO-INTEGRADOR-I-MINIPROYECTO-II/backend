@@ -130,6 +130,19 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
     responder(ack, { ok: true });
   });
 
+  // Sale solo de la llamada; sigue en la sala y el chat. El aviso rtc:par-salio sale del hook leave-room.
+  socket.on('rtc:salir', async (payload: unknown, ack: unknown) => {
+    const { salaId } = objeto(payload);
+    const limpio = typeof salaId === 'string' ? salaId.trim() : '';
+    if (!ID_SALA.test(limpio)) return responder(ack, error('VALIDATION_ERROR', 'Indica un ID de sala válido.', 'salaId'));
+    try {
+      await socket.leave(grupoRtc(limpio));
+      responder(ack, { ok: true });
+    } catch (err) {
+      responder(ack, dbError(err));
+    }
+  });
+
   socket.on('rtc:senal', (payload: unknown, ack: unknown) => {
     const { salaId, para, descripcion, candidato } = objeto(payload);
     if (typeof salaId !== 'string' || !socket.rooms.has(grupoRtc(salaId))) {
