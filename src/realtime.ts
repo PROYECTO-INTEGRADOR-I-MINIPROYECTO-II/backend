@@ -10,6 +10,7 @@ const MAX_TEXTO = 1000;
 
 type Ack = (res: unknown) => void;
 type Datos = { uid: string; username: string; nombre: string; foto: string | null };
+type Medios = { audio: boolean; video: boolean };
 type Observacion = { sala: Sala | null; cancelar: () => void };
 
 const PREFIJO_SALA = 'sala:';
@@ -33,6 +34,7 @@ const idSala = (p: unknown) => {
   const limpio = typeof id === 'string' ? id.trim() : '';
   return ID_SALA.test(limpio) ? limpio : null;
 };
+const mediosDe = (data: { medios?: Record<string, Medios> }, salaId: string): Medios => data.medios?.[salaId] ?? { audio: false, video: false };
 const objeto = (p: unknown): Record<string, unknown> => (p && typeof p === 'object' ? (p as Record<string, unknown>) : {});
 
 async function emitirPresencia(servidor: Server, salaId: string) {
@@ -93,24 +95,39 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
 
   // Señalización WebRTC en malla: quien entra crea las ofertas hacia los pares existentes (sin glare).
   socket.on('rtc:unirse', async (payload: unknown, ack: unknown) => {
-    const { salaId } = objeto(payload);
+    const { salaId, audio, video } = objeto(payload);
     if (typeof salaId !== 'string' || !socket.rooms.has(canal(salaId))) {
       return responder(ack, error('FORBIDDEN', 'Primero únete a la sala.'));
     }
     const grupo = grupoRtc(salaId);
+    const medios: Medios = { audio: audio === true, video: video === true };
     try {
       const pares = (await servidor.in(grupo).fetchSockets())
         .filter((s) => s.id !== socket.id)
-        .map((s) => ({ socketId: s.id, uid: (s.data as Datos).uid, nombre: (s.data as Datos).nombre, foto: (s.data as Datos).foto }));
+        .map((s) => ({ socketId: s.id, uid: (s.data as Datos).uid, nombre: (s.data as Datos).nombre, foto: (s.data as Datos).foto, ...mediosDe(s.data, salaId) }));
       if (!socket.rooms.has(canal(salaId))) return responder(ack, error('FORBIDDEN', 'Primero únete a la sala.'));
       // Sin await entre comprobar y unir: dos rtc:unirse concurrentes no duplican par-nuevo. Asume una sola instancia (adapter en memoria).
       const yaEstaba = socket.rooms.has(grupo);
+      socket.data.medios = { ...socket.data.medios, [salaId]: medios };
       await socket.join(grupo);
-      if (!yaEstaba) socket.to(grupo).emit('rtc:par-nuevo', { salaId, socketId: socket.id, uid, nombre, foto: (socket.data as Datos).foto });
+      if (!yaEstaba) socket.to(grupo).emit('rtc:par-nuevo', { salaId, socketId: socket.id, uid, nombre, foto: (socket.data as Datos).foto, ...medios });
+      else socket.to(grupo).emit('rtc:medios', { salaId, socketId: socket.id, uid, ...medios });
       responder(ack, { pares });
     } catch (err) {
       responder(ack, dbError(err));
     }
+  });
+
+  socket.on('rtc:medios', (payload: unknown, ack: unknown) => {
+    const { salaId, audio, video } = objeto(payload);
+    if (typeof salaId !== 'string' || !socket.rooms.has(grupoRtc(salaId))) {
+      return responder(ack, error('FORBIDDEN', 'Primero únete a la llamada.'));
+    }
+    if (typeof audio !== 'boolean') return responder(ack, error('VALIDATION_ERROR', 'Indica si el micrófono está activo.', 'audio'));
+    if (typeof video !== 'boolean') return responder(ack, error('VALIDATION_ERROR', 'Indica si la cámara está activa.', 'video'));
+    socket.data.medios = { ...socket.data.medios, [salaId]: { audio, video } };
+    socket.to(grupoRtc(salaId)).emit('rtc:medios', { salaId, socketId: socket.id, uid, audio, video });
+    responder(ack, { ok: true });
   });
 
   socket.on('rtc:senal', (payload: unknown, ack: unknown) => {
@@ -161,7 +178,7 @@ export function iniciarTiempoReal(server: http.Server) {
   const adapter = servidor.of('/').adapter;
   adapter.on('leave-room', (grupo: string, socketId: string) => {
     if (grupo.startsWith(PREFIJO_RTC)) {
-      servidor.to(grupo).emit('rtc:par-salio', { salaId: grupo.slice(PREFIJO_RTC.length), socketId });
+      servidor.to(grupo).emit('rtc:par-salio', { salaId: grupo.slice(PREFIJO_RTC.length), socketId, nombre: (servidor.sockets.sockets?.get(socketId)?.data as Datos | undefined)?.nombre });
     }
     if (grupo.startsWith(PREFIJO_SALA) && adapter.rooms.get(grupo)?.size) {
       void presencia(servidor, grupo.slice(PREFIJO_SALA.length));
