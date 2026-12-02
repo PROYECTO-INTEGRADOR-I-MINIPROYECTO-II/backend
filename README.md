@@ -66,6 +66,8 @@ Si el token falta o es inválido, o el usuario aún no tiene username, el handsh
 | servidor → cliente | `sala:eliminada` | `{ salaId }` | a los participantes de la sala eliminada, antes de retirarlos de ella |
 | cliente → servidor | `rtc:unirse` | `{ salaId, audio?, video? }` (booleanos, por defecto `false`) | ack `{ pares: [{ socketId, uid, nombre, foto, audio, video }] }` (los demás de la llamada); `FORBIDDEN` si no hizo `sala:unirse` |
 | servidor → cliente | `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto, audio, video }` | a los pares que ya estaban en la llamada |
+| cliente → servidor | `rtc:participantes` | `{ salaId }` | ack `{ participantes: [{ socketId, uid, nombre, foto, audio, video }] }`: quién está en la llamada ahora, aunque quien pregunta no se haya unido a ella; `FORBIDDEN` si no hizo `sala:unirse` |
+| servidor → cliente | `rtc:presencia` | `{ salaId, participantes: [{ socketId, uid, nombre, foto, audio, video }] }` | a **toda la sala** (no solo a la llamada) con el estado completo de la llamada, al unirse, salir o cambiar de medios alguien. Así quien no se ha unido ve quién está dentro y si comparte cámara |
 | cliente → servidor | `rtc:senal` | `{ salaId, para, descripcion? , candidato? }` (exactamente uno, objeto) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`para` fuera de la llamada o payload inválido) |
 | servidor → cliente | `rtc:senal` | `{ salaId, de, descripcion? \| candidato? }` | solo al socket `para`; `de` es el `socket.id` del emisor |
 | cliente → servidor | `rtc:medios` | `{ salaId, audio, video }` (booleanos obligatorios) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`audio`/`video` no booleanos) |
