@@ -327,6 +327,37 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
       expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'video' });
     });
 
+    it('toda la sala ve quién está en la llamada, también quien no se unió (rtc:presencia y rtc:participantes)', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      const visto = (u: typeof ana) => {
+        const estados: any[] = [];
+        u.socket.on('rtc:presencia', (p) => estados.push(p.participantes.map((x: any) => `${x.uid}:${x.audio ? 'a' : '-'}${x.video ? 'v' : '-'}`)));
+        return estados;
+      };
+      const deCai = visto(cai); // Cai nunca entra a la llamada
+      expect(await emitir(cai.socket, 'rtc:participantes', { salaId: sala })).toEqual({ participantes: [] });
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala, audio: true, video: true });
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala, audio: true });
+      await emitir(bea.socket, 'rtc:medios', { salaId: sala, audio: false, video: false });
+      await pausa();
+      expect(deCai.at(-1)).toEqual([`${ana.uid}:av`, `${bea.uid}:--`]);
+      const ack = await emitir(cai.socket, 'rtc:participantes', { salaId: sala });
+      expect(ack.participantes).toMatchObject([{ uid: ana.uid, audio: true, video: true }, { uid: bea.uid, audio: false, video: false }]);
+      await emitir(ana.socket, 'rtc:salir', { salaId: sala });
+      await pausa();
+      expect(deCai.at(-1)).toEqual([`${bea.uid}:--`]);
+      bea.socket.close(); // al desconectarse también se avisa
+      await pausa(500);
+      expect(deCai.at(-1)).toEqual([]);
+    });
+
+    it('rtc:participantes exige estar en la sala', async () => {
+      const { sala } = await llamada(1);
+      const fuera = await usuario('dan@x.com', 'dan');
+      expect((await emitir(fuera.socket, 'rtc:participantes', { salaId: sala })).error.code).toBe('FORBIDDEN');
+      expect((await emitir(fuera.socket, 'rtc:participantes', null)).error.code).toBe('FORBIDDEN');
+    });
+
     it('rtc:unirse repetido (incluso concurrente) no duplica par-nuevo', async () => {
       const { sala, todos: [ana, bea] } = await llamada(2);
       await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
