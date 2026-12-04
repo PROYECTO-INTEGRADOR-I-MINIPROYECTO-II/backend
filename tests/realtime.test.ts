@@ -272,4 +272,217 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
   it('rutas desconocidas dan 404', async () => {
     expect((await fetch(`${url}/otra`)).status).toBe(404);
   });
+
+  describe('señalización WebRTC', () => {
+    async function llamada(n: number) {
+      const ana = await usuario('ana@x.com', 'ana');
+      const sala = await crearSala(ana.idToken);
+      const todos = [ana];
+      for (const nom of ['bea', 'cai'].slice(0, n - 1)) todos.push(await usuario(`${nom}@x.com`, nom));
+      for (const u of todos) await emitir(u.socket, 'sala:unirse', { id: sala });
+      return { sala, todos };
+    }
+
+    it('exige sala:unirse y la lista de pares excluye al propio', async () => {
+      const { sala, todos: [ana, bea] } = await llamada(2);
+      const fuera = await usuario('dan@x.com', 'dan');
+      expect((await emitir(fuera.socket, 'rtc:unirse', { salaId: sala })).error.code).toBe('FORBIDDEN');
+      expect((await emitir(ana.socket, 'rtc:unirse', null)).error.code).toBe('FORBIDDEN');
+      expect(await emitir(ana.socket, 'rtc:unirse', { salaId: sala })).toEqual({ pares: [] });
+      const nuevo = siguiente(ana.socket, 'rtc:par-nuevo');
+      const ack = await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      expect(ack.pares).toEqual([{ socketId: ana.socket.id, uid: ana.uid, nombre: ana.nombre, foto: null, audio: false, video: false }]);
+      expect(await nuevo).toEqual({ salaId: sala, socketId: bea.socket.id, uid: bea.uid, nombre: bea.nombre, foto: null, audio: false, video: false });
+    });
+
+    it('incluye el estado inicial de micrófono y cámara en el ack y en rtc:par-nuevo', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala, audio: true, video: 'si' });
+      const nuevo = siguiente(ana.socket, 'rtc:par-nuevo');
+      const ack = await emitir(bea.socket, 'rtc:unirse', { salaId: sala, audio: false, video: true });
+      expect(ack.pares).toMatchObject([{ socketId: ana.socket.id, audio: true, video: false }]);
+      expect(await nuevo).toMatchObject({ socketId: bea.socket.id, audio: false, video: true });
+      const ack2 = await emitir(cai.socket, 'rtc:unirse', { salaId: sala });
+      expect(ack2.pares).toMatchObject([{ audio: true, video: false }, { audio: false, video: true }]);
+    });
+
+    it('rtc:medios actualiza el estado y avisa a los demás, no al emisor', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      for (const u of [ana, bea]) await emitir(u.socket, 'rtc:unirse', { salaId: sala });
+      let propio = false;
+      ana.socket.on('rtc:medios', () => (propio = true));
+      const aviso = siguiente(bea.socket, 'rtc:medios');
+      expect(await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true, video: false })).toEqual({ ok: true });
+      expect(await aviso).toEqual({ salaId: sala, socketId: ana.socket.id, uid: ana.uid, audio: true, video: false });
+      expect(propio).toBe(false);
+      const ack = await emitir(cai.socket, 'rtc:unirse', { salaId: sala });
+      expect(ack.pares).toMatchObject([{ uid: ana.uid, audio: true, video: false }, { uid: bea.uid, audio: false, video: false }]);
+    });
+
+    it('rtc:medios valida el payload y exige estar en la llamada', async () => {
+      const { sala, todos: [ana] } = await llamada(1);
+      expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true, video: true })).error.code).toBe('FORBIDDEN');
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: 'x', video: true })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'audio' });
+      expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'video' });
+    });
+
+    it('toda la sala ve quién está en la llamada, también quien no se unió (rtc:presencia y rtc:participantes)', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      const visto = (u: typeof ana) => {
+        const estados: any[] = [];
+        u.socket.on('rtc:presencia', (p) => estados.push(p.participantes.map((x: any) => `${x.uid}:${x.audio ? 'a' : '-'}${x.video ? 'v' : '-'}`)));
+        return estados;
+      };
+      const deCai = visto(cai); // Cai nunca entra a la llamada
+      expect(await emitir(cai.socket, 'rtc:participantes', { salaId: sala })).toEqual({ participantes: [] });
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala, audio: true, video: true });
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala, audio: true });
+      await emitir(bea.socket, 'rtc:medios', { salaId: sala, audio: false, video: false });
+      await pausa();
+      expect(deCai.at(-1)).toEqual([`${ana.uid}:av`, `${bea.uid}:--`]);
+      const ack = await emitir(cai.socket, 'rtc:participantes', { salaId: sala });
+      expect(ack.participantes).toMatchObject([{ uid: ana.uid, audio: true, video: true }, { uid: bea.uid, audio: false, video: false }]);
+      await emitir(ana.socket, 'rtc:salir', { salaId: sala });
+      await pausa();
+      expect(deCai.at(-1)).toEqual([`${bea.uid}:--`]);
+      bea.socket.close(); // al desconectarse también se avisa
+      await pausa(500);
+      expect(deCai.at(-1)).toEqual([]);
+    });
+
+    it('rtc:participantes exige estar en la sala', async () => {
+      const { sala } = await llamada(1);
+      const fuera = await usuario('dan@x.com', 'dan');
+      expect((await emitir(fuera.socket, 'rtc:participantes', { salaId: sala })).error.code).toBe('FORBIDDEN');
+      expect((await emitir(fuera.socket, 'rtc:participantes', null)).error.code).toBe('FORBIDDEN');
+    });
+
+    it('rtc:unirse repetido (incluso concurrente) no duplica par-nuevo', async () => {
+      const { sala, todos: [ana, bea] } = await llamada(2);
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      const nuevos: string[] = [];
+      ana.socket.on('rtc:par-nuevo', (p) => nuevos.push(p.socketId));
+      await Promise.all([emitir(bea.socket, 'rtc:unirse', { salaId: sala }), emitir(bea.socket, 'rtc:unirse', { salaId: sala })]);
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      await pausa();
+      expect(nuevos).toEqual([bea.socket.id]);
+    });
+
+    it('con 4 participantes y orden mezclado cada uno recibe sus avisos', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      const dan = await usuario('dan@x.com', 'dan');
+      await emitir(dan.socket, 'sala:unirse', { id: sala });
+      const todos = [ana, bea, cai, dan];
+      const ids = new Map(todos.map((u) => [u, u.socket.id!]));
+      const id = (u: (typeof todos)[number]) => ids.get(u)!;
+      const ev = new Map(todos.map((u) => [id(u), [] as string[]]));
+      for (const u of todos) {
+        u.socket.on('rtc:par-nuevo', (p) => ev.get(id(u))!.push('+' + p.socketId));
+        u.socket.on('rtc:par-salio', (p) => ev.get(id(u))!.push('-' + p.socketId));
+      }
+      await emitir(cai.socket, 'rtc:unirse', { salaId: sala });
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      await emitir(dan.socket, 'rtc:unirse', { salaId: sala });
+      await emitir(ana.socket, 'sala:salir', { id: sala });
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      cai.socket.close();
+      await pausa();
+      expect(ev.get(id(cai))).toEqual(['+' + id(ana), '+' + id(dan), '-' + id(ana)].concat('+' + id(bea)));
+      expect(ev.get(id(ana))).toEqual(['+' + id(dan)]);
+      expect(ev.get(id(dan))).toEqual(['-' + id(ana), '+' + id(bea), '-' + id(cai)]);
+      expect(ev.get(id(bea))).toEqual(['-' + id(cai)]);
+    });
+
+    it('reenvía oferta, respuesta y candidato solo al destinatario', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      for (const u of [ana, bea, cai]) await emitir(u.socket, 'rtc:unirse', { salaId: sala });
+      let ajeno = false;
+      cai.socket.on('rtc:senal', () => (ajeno = true));
+      const descripcion = { type: 'offer', sdp: 'v=0\r\n'.repeat(1500) };
+      const oferta = siguiente(ana.socket, 'rtc:senal');
+      expect(await emitir(bea.socket, 'rtc:senal', { salaId: sala, para: ana.socket.id, descripcion })).toEqual({ ok: true });
+      expect(await oferta).toEqual({ salaId: sala, de: bea.socket.id, descripcion });
+      const respuesta = siguiente(bea.socket, 'rtc:senal');
+      await emitir(ana.socket, 'rtc:senal', { salaId: sala, para: bea.socket.id, descripcion: { type: 'answer', sdp: 'x' } });
+      expect((await respuesta).descripcion.type).toBe('answer');
+      const candidato = siguiente(ana.socket, 'rtc:senal');
+      await emitir(bea.socket, 'rtc:senal', { salaId: sala, para: ana.socket.id, candidato: { candidate: 'c' } });
+      expect(await candidato).toEqual({ salaId: sala, de: bea.socket.id, candidato: { candidate: 'c' } });
+      await pausa();
+      expect(ajeno).toBe(false);
+    });
+
+    it('rechaza señales sin rtc:unirse, a un destino ajeno o con payload inválido', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      const candidato = { candidate: 'c' };
+      expect((await emitir(ana.socket, 'rtc:senal', { salaId: sala, para: bea.socket.id, candidato })).error.code).toBe('FORBIDDEN');
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      // cai está en la sala pero no en la llamada
+      expect((await emitir(ana.socket, 'rtc:senal', { salaId: sala, para: cai.socket.id, candidato })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'para' });
+      expect((await emitir(ana.socket, 'rtc:senal', { salaId: sala, para: 'nadie', candidato })).error.code).toBe('VALIDATION_ERROR');
+      for (const extra of [{}, { candidato, descripcion: candidato }, { candidato: 'x' }, { descripcion: null }]) {
+        expect((await emitir(ana.socket, 'rtc:senal', { salaId: sala, para: bea.socket.id, ...extra })).error.code).toBe('VALIDATION_ERROR');
+      }
+    });
+
+    it('avisa rtc:par-salio al desconectarse, al sala:salir y al eliminar la sala', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      for (const u of [ana, bea, cai]) await emitir(u.socket, 'rtc:unirse', { salaId: sala });
+      const vistoPorAna: string[] = [];
+      ana.socket.on('rtc:par-salio', (p) => vistoPorAna.push(p.socketId));
+      const idBea = bea.socket.id;
+      const idCai = cai.socket.id;
+
+      const aviso = siguiente(ana.socket, 'rtc:par-salio');
+      await emitir(bea.socket, 'sala:salir', { id: sala });
+      expect(await aviso).toEqual({ salaId: sala, socketId: idBea, nombre: bea.nombre });
+      expect((await emitir(bea.socket, 'rtc:senal', { salaId: sala, para: ana.socket.id, candidato: {} })).error.code).toBe('FORBIDDEN');
+
+      const aviso2 = siguiente(ana.socket, 'rtc:par-salio');
+      cai.socket.close();
+      expect((await aviso2).socketId).toBe(idCai);
+      expect(vistoPorAna).toEqual([idBea, idCai]);
+
+      const eliminada = siguiente(bea.socket, 'sala:eliminada');
+      await emitir(bea.socket, 'sala:unirse', { id: sala });
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      const eliminadaAna = siguiente(ana.socket, 'sala:eliminada');
+      const salioAna = siguiente(bea.socket, 'rtc:par-salio');
+      await request(app).delete(`/api/salas/${sala}`).set(bearer(ana.idToken)).expect(204);
+      await Promise.all([eliminada, eliminadaAna]);
+      expect((await salioAna).socketId).toBe(ana.socket.id);
+      expect((await emitir(bea.socket, 'rtc:senal', { salaId: sala, para: ana.socket.id, candidato: {} })).error.code).toBe('FORBIDDEN');
+    });
+    it('rtc:salir deja la llamada pero conserva el chat; sala:salir también saca de la llamada', async () => {
+      const { sala, todos: [ana, bea] } = await llamada(2);
+      for (const u of [ana, bea]) await emitir(u.socket, 'rtc:unirse', { salaId: sala });
+      expect((await emitir(bea.socket, 'rtc:salir', { salaId: '../x' })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'salaId' });
+      const aviso = siguiente(ana.socket, 'rtc:par-salio');
+      expect(await emitir(bea.socket, 'rtc:salir', { salaId: sala })).toEqual({ ok: true });
+      expect(await aviso).toEqual({ salaId: sala, socketId: bea.socket.id, nombre: bea.nombre });
+      const senal = { salaId: sala, candidato: { candidate: 'c' } };
+      expect((await emitir(bea.socket, 'rtc:senal', { ...senal, para: ana.socket.id })).error.code).toBe('FORBIDDEN');
+      expect((await emitir(ana.socket, 'rtc:senal', { ...senal, para: bea.socket.id })).error.code).toBe('VALIDATION_ERROR');
+      expect((await emitir(bea.socket, 'mensaje:enviar', { salaId: sala, texto: 'sigo aquí' })).mensaje.texto).toBe('sigo aquí');
+      // vuelve a entrar como solo-recepción (sin medios) y recibe señales
+      await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      const recibida = siguiente(bea.socket, 'rtc:senal');
+      await emitir(ana.socket, 'rtc:senal', { ...senal, para: bea.socket.id });
+      expect((await recibida).de).toBe(ana.socket.id);
+      const salio = siguiente(ana.socket, 'rtc:par-salio');
+      await emitir(bea.socket, 'sala:salir', { id: sala });
+      expect((await salio).socketId).toBe(bea.socket.id);
+    });
+
+    it('avisa rtc:par-salio al eliminar la cuenta (desconectarUsuario)', async () => {
+      const { sala, todos: [ana, bea] } = await llamada(2);
+      for (const u of [ana, bea]) await emitir(u.socket, 'rtc:unirse', { salaId: sala });
+      const aviso = siguiente(ana.socket, 'rtc:par-salio');
+      const id = bea.socket.id;
+      desconectarUsuario(bea.uid);
+      expect(await aviso).toEqual({ salaId: sala, socketId: id, nombre: bea.nombre });
+    });
+  });
 });
