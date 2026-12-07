@@ -319,6 +319,17 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
       expect(ack.pares).toMatchObject([{ uid: ana.uid, audio: true, video: false }, { uid: bea.uid, audio: false, video: false }]);
     });
 
+    it('quien llega tarde ve el último estado de medios de los demás', async () => {
+      const { sala, todos: [ana, bea] } = await llamada(2);
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      for (let i = 0; i < 5; i++) await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: i % 2 === 0, video: i % 2 === 1 });
+      await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: false, video: true });
+      const ack = await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      expect(ack.pares).toMatchObject([{ uid: ana.uid, audio: false, video: true }]);
+      const lista = await emitir(bea.socket, 'rtc:participantes', { salaId: sala });
+      expect(lista.participantes).toMatchObject([{ uid: ana.uid, audio: false, video: true }, { uid: bea.uid, audio: false, video: false }]);
+    });
+
     it('rtc:medios valida el payload y exige estar en la llamada', async () => {
       const { sala, todos: [ana] } = await llamada(1);
       expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true, video: true })).error.code).toBe('FORBIDDEN');
