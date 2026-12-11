@@ -10,7 +10,7 @@ const MAX_TEXTO = 1000;
 
 type Ack = (res: unknown) => void;
 type Datos = { uid: string; username: string; nombre: string; foto: string | null };
-type Medios = { audio: boolean; video: boolean };
+type Medios = { audio: boolean; video: boolean; pantalla: boolean };
 type Observacion = { sala: Sala | null; cancelar: () => void };
 
 const PREFIJO_SALA = 'sala:';
@@ -34,7 +34,7 @@ const idSala = (p: unknown) => {
   const limpio = typeof id === 'string' ? id.trim() : '';
   return ID_SALA.test(limpio) ? limpio : null;
 };
-const mediosDe = (data: { medios?: Record<string, Medios> }, salaId: string): Medios => data.medios?.[salaId] ?? { audio: false, video: false };
+const mediosDe = (data: { medios?: Record<string, Medios> }, salaId: string): Medios => data.medios?.[salaId] ?? { audio: false, video: false, pantalla: false };
 const objeto = (p: unknown): Record<string, unknown> => (p && typeof p === 'object' ? (p as Record<string, unknown>) : {});
 
 async function emitirPresencia(servidor: Server, salaId: string) {
@@ -107,12 +107,12 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
 
   // Señalización WebRTC en malla: quien entra crea las ofertas hacia los pares existentes (sin glare).
   socket.on('rtc:unirse', async (payload: unknown, ack: unknown) => {
-    const { salaId, audio, video } = objeto(payload);
+    const { salaId, audio, video, pantalla } = objeto(payload);
     if (typeof salaId !== 'string' || !socket.rooms.has(canal(salaId))) {
       return responder(ack, error('FORBIDDEN', 'Primero únete a la sala.'));
     }
     const grupo = grupoRtc(salaId);
-    const medios: Medios = { audio: audio === true, video: video === true };
+    const medios: Medios = { audio: audio === true, video: video === true, pantalla: pantalla === true };
     try {
       const pares = (await participantesLlamada(servidor, salaId)).filter((p) => p.socketId !== socket.id);
       if (!socket.rooms.has(canal(salaId))) return responder(ack, error('FORBIDDEN', 'Primero únete a la sala.'));
@@ -130,14 +130,15 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
   });
 
   socket.on('rtc:medios', (payload: unknown, ack: unknown) => {
-    const { salaId, audio, video } = objeto(payload);
+    const { salaId, audio, video, pantalla = false } = objeto(payload);
     if (typeof salaId !== 'string' || !socket.rooms.has(grupoRtc(salaId))) {
       return responder(ack, error('FORBIDDEN', 'Primero únete a la llamada.'));
     }
     if (typeof audio !== 'boolean') return responder(ack, error('VALIDATION_ERROR', 'Indica si el micrófono está activo.', 'audio'));
     if (typeof video !== 'boolean') return responder(ack, error('VALIDATION_ERROR', 'Indica si la cámara está activa.', 'video'));
-    socket.data.medios = { ...socket.data.medios, [salaId]: { audio, video } };
-    socket.to(grupoRtc(salaId)).emit('rtc:medios', { salaId, socketId: socket.id, uid, audio, video });
+    if (typeof pantalla !== 'boolean') return responder(ack, error('VALIDATION_ERROR', 'Indica si estás compartiendo pantalla.', 'pantalla'));
+    socket.data.medios = { ...socket.data.medios, [salaId]: { audio, video, pantalla } };
+    socket.to(grupoRtc(salaId)).emit('rtc:medios', { salaId, socketId: socket.id, uid, audio, video, pantalla });
     responder(ack, { ok: true });
     void presenciaLlamada(servidor, salaId);
   });

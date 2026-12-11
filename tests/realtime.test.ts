@@ -291,8 +291,8 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
       expect(await emitir(ana.socket, 'rtc:unirse', { salaId: sala })).toEqual({ pares: [] });
       const nuevo = siguiente(ana.socket, 'rtc:par-nuevo');
       const ack = await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
-      expect(ack.pares).toEqual([{ socketId: ana.socket.id, uid: ana.uid, nombre: ana.nombre, foto: null, audio: false, video: false }]);
-      expect(await nuevo).toEqual({ salaId: sala, socketId: bea.socket.id, uid: bea.uid, nombre: bea.nombre, foto: null, audio: false, video: false });
+      expect(ack.pares).toEqual([{ socketId: ana.socket.id, uid: ana.uid, nombre: ana.nombre, foto: null, audio: false, video: false, pantalla: false }]);
+      expect(await nuevo).toEqual({ salaId: sala, socketId: bea.socket.id, uid: bea.uid, nombre: bea.nombre, foto: null, audio: false, video: false, pantalla: false });
     });
 
     it('incluye el estado inicial de micrófono y cámara en el ack y en rtc:par-nuevo', async () => {
@@ -313,10 +313,37 @@ describe.skipIf(!hayEmulador)('tiempo real (emuladores)', () => {
       ana.socket.on('rtc:medios', () => (propio = true));
       const aviso = siguiente(bea.socket, 'rtc:medios');
       expect(await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true, video: false })).toEqual({ ok: true });
-      expect(await aviso).toEqual({ salaId: sala, socketId: ana.socket.id, uid: ana.uid, audio: true, video: false });
+      expect(await aviso).toEqual({ salaId: sala, socketId: ana.socket.id, uid: ana.uid, audio: true, video: false, pantalla: false });
       expect(propio).toBe(false);
       const ack = await emitir(cai.socket, 'rtc:unirse', { salaId: sala });
       expect(ack.pares).toMatchObject([{ uid: ana.uid, audio: true, video: false }, { uid: bea.uid, audio: false, video: false }]);
+    });
+
+    it('quien llega tarde ve el último estado de medios de los demás', async () => {
+      const { sala, todos: [ana, bea] } = await llamada(2);
+      await emitir(ana.socket, 'rtc:unirse', { salaId: sala });
+      for (let i = 0; i < 5; i++) await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: i % 2 === 0, video: i % 2 === 1 });
+      await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: false, video: true });
+      const ack = await emitir(bea.socket, 'rtc:unirse', { salaId: sala });
+      expect(ack.pares).toMatchObject([{ uid: ana.uid, audio: false, video: true }]);
+      const lista = await emitir(bea.socket, 'rtc:participantes', { salaId: sala });
+      expect(lista.participantes).toMatchObject([{ uid: ana.uid, audio: false, video: true }, { uid: bea.uid, audio: false, video: false }]);
+    });
+
+    it('pantalla se reenvía, aparece en la presencia y en pares de quien llega tarde, y vale false si se omite', async () => {
+      const { sala, todos: [ana, bea, cai] } = await llamada(3);
+      for (const u of [ana, bea]) await emitir(u.socket, 'rtc:unirse', { salaId: sala });
+      await pausa();
+      const aviso = siguiente(bea.socket, 'rtc:medios');
+      const presencia = siguiente(cai.socket, 'rtc:presencia');
+      await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: false, video: true, pantalla: true });
+      expect(await aviso).toMatchObject({ socketId: ana.socket.id, pantalla: true });
+      expect((await presencia).participantes).toMatchObject([{ uid: ana.uid, pantalla: true }, { uid: bea.uid, pantalla: false }]);
+      const ack = await emitir(cai.socket, 'rtc:unirse', { salaId: sala });
+      expect(ack.pares).toMatchObject([{ uid: ana.uid, pantalla: true }, { uid: bea.uid, pantalla: false }]);
+      expect((await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true, video: true, pantalla: 'si' })).error).toMatchObject({ code: 'VALIDATION_ERROR', campo: 'pantalla' });
+      await emitir(ana.socket, 'rtc:medios', { salaId: sala, audio: true, video: true });
+      expect((await emitir(cai.socket, 'rtc:participantes', { salaId: sala })).participantes[0]).toMatchObject({ uid: ana.uid, pantalla: false });
     });
 
     it('rtc:medios valida el payload y exige estar en la llamada', async () => {
