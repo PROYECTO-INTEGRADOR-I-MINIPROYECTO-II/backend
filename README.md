@@ -195,7 +195,7 @@ GHCR crea el paquete **privado** en el primer push: entrar a la org → Packages
 
 ## Riesgos pendientes
 
-El límite de peticiones se cuenta en memoria de cada instancia: con más de una instancia, cada una cuenta aparte (hoy hay una por servicio). Ver «Límite de peticiones».
+El límite de peticiones se cuenta en memoria de cada instancia: con más de una instancia, cada una cuenta aparte (hoy hay una por servicio). Ver “Límite de peticiones”.
 
 ## Pasos manuales del equipo (Firebase real)
 

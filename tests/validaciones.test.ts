@@ -38,7 +38,7 @@ describe('validaciones', () => {
   it.each([
     ['', 'vacio', undefined, 60],
     [' Ana', 'invalido', /empezar con un espacio/, 60],
-    ['A<b', 'invalido', /«<»/, 60],
+    ['A<b', 'invalido', /“<”/, 60],
     ['Ana😀', 'invalido', /emojis/, 60],
     ['Ana#', 'invalido', /no está permitido/, 60],
     ['Ana  Paz', 'invalido', /un solo espacio/, 60],
