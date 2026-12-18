@@ -35,6 +35,7 @@ class SocketFalso extends EventEmitter {
   data = { uid: 'ana', username: 'ana', nombre: 'Ana', foto: null };
   rooms = new Set<string>();
   disconnected = false;
+  use() {}
   constructor(readonly id: string, private servidor: ServidorFalso, uid = 'ana') {
     super();
     this.data.uid = uid;

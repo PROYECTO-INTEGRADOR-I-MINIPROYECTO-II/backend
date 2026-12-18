@@ -131,12 +131,33 @@ docker compose up --build
 
 El servidor arranca sin `FIREBASE_SERVICE_ACCOUNT`; solo `/api/base` responderá 503.
 
+## Límite de peticiones
+
+Protege la API de abusos (crear cuentas en masa, listar usernames, inundar el chat). Es por ventana fija y en memoria, sin dependencias.
+
+| Dónde | Límite | Se cuenta por |
+|---|---|---|
+| `/api/*` (menos `/api/health`) | 300 por minuto | IP |
+| `GET /api/usernames/:username/disponible` | 60 por minuto | IP |
+| `POST /api/auth/registro` | 20 cada 15 minutos | IP |
+| Socket.IO: conexiones nuevas | 120 por minuto | IP |
+| `mensaje:enviar` | 10 cada 10 s | persona (todas sus pestañas) |
+| `rtc:senal` | 300 cada 10 s | conexión |
+| `rtc:medios` | 30 cada 10 s | conexión |
+| `sala:unirse`, `sala:salir`, `rtc:unirse`, `rtc:salir`, `rtc:participantes` | 20 cada 10 s cada uno | conexión |
+
+- **HTTP:** al pasarse responde `429` `{ error: { code: 'RATE_LIMITED', message } }` con `Retry-After` (segundos). Todas las respuestas traen `RateLimit-Limit`, `RateLimit-Remaining` y `RateLimit-Reset`.
+- **Socket.IO:** el evento se descarta y el ack trae `{ error: { code: 'RATE_LIMITED', message } }`. Una conexión nueva rechazada por el límite falla el handshake con `data.code = 'RATE_LIMITED'`.
+- **IP real:** en Render hay un proxy delante, así que la IP se toma de `X-Forwarded-For` contando desde el final según `PROXIES_CONFIABLES` (lo que escriba el cliente no cuenta). Si el valor no coincide con la infraestructura, muchos usuarios se contarían como uno: comprobarlo tras desplegar.
+- **Probarlo** contra un servidor en marcha: `node scripts/probar-limites.mjs <url-de-la-api>` (hace 70 consultas de username y espera ver el 429 en la 61; esa IP queda bloqueada en esa ruta hasta un minuto después).
+
 ## Variables de entorno
 
 | Variable | Descripción |
 |---|---|
 | `PORT` | Puerto (por defecto 3000) |
 | `CORS_ORIGIN` | Orígenes permitidos separados por coma (por defecto `*`) |
+| `PROXIES_CONFIABLES` | Cuántos proxies hay delante del servicio, para saber la IP real de cada cliente en el límite de peticiones. Por defecto `1` en Render (que define `RENDER`) y `0` en local. Con `0` se ignora `X-Forwarded-For` |
 | `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST` | Solo pruebas/desarrollo con emuladores (no requieren credencial) |
 | `FIREBASE_SERVICE_ACCOUNT` | JSON de la service account en base64: `base64 -w0 service-account.json` |
 
@@ -174,7 +195,7 @@ GHCR crea el paquete **privado** en el primer push: entrar a la org → Packages
 
 ## Riesgos pendientes
 
-Sin límite de peticiones (rate limit) en `POST /api/auth/registro` ni en la disponibilidad de username: permiten enumerar usernames y crear cuentas en masa. Pendiente para S2.
+El límite de peticiones se cuenta en memoria de cada instancia: con más de una instancia, cada una cuenta aparte (hoy hay una por servicio). Ver «Límite de peticiones».
 
 ## Pasos manuales del equipo (Firebase real)
 

@@ -3,6 +3,7 @@ import { Server, type Socket } from 'socket.io';
 import { getAuthAdmin } from './config/firebase';
 import { getSala, guardarMensaje, observarSala, type Sala } from './repositories/rooms.repository';
 import { getPerfil } from './repositories/users.repository';
+import { ipCliente, Limitador, mensajeLimite, saltosDeProxy, type Regla } from './limitador';
 import { historial, rolEnSala } from './services/rooms.service';
 import { ID_SALA } from './validaciones';
 
@@ -17,6 +18,31 @@ const PREFIJO_SALA = 'sala:';
 const canal = (id: string) => PREFIJO_SALA + id;
 const PREFIJO_RTC = 'rtc:';
 const grupoRtc = (id: string) => PREFIJO_RTC + id;
+
+/**
+ * Cuántas veces por ventana se acepta cada evento. `por` dice a quién se cuenta: a la conexión (cada pestaña) o a la persona (todas sus pestañas).
+ * Los eventos que no están aquí no se limitan. `rtc:senal` es alto porque una negociación WebRTC manda muchos candidatos ICE de golpe.
+ */
+type ReglaEvento = Regla & { por: 'conexion' | 'persona' };
+export interface LimitesTiempoReal {
+  eventos: Record<string, ReglaEvento>;
+  /** Conexiones nuevas por IP (cada una verifica un token con Firebase). */
+  conexiones: Regla;
+}
+const DIEZ_S = 10_000;
+export const LIMITES_TIEMPO_REAL: LimitesTiempoReal = {
+  eventos: {
+    'mensaje:enviar': { max: 10, ventanaMs: DIEZ_S, por: 'persona' },
+    'rtc:senal': { max: 300, ventanaMs: DIEZ_S, por: 'conexion' },
+    'rtc:medios': { max: 30, ventanaMs: DIEZ_S, por: 'conexion' },
+    'sala:unirse': { max: 20, ventanaMs: DIEZ_S, por: 'conexion' },
+    'sala:salir': { max: 20, ventanaMs: DIEZ_S, por: 'conexion' },
+    'rtc:unirse': { max: 20, ventanaMs: DIEZ_S, por: 'conexion' },
+    'rtc:salir': { max: 20, ventanaMs: DIEZ_S, por: 'conexion' },
+    'rtc:participantes': { max: 20, ventanaMs: DIEZ_S, por: 'conexion' },
+  },
+  conexiones: { max: 120, ventanaMs: 60_000 },
+};
 
 let io: Server | undefined;
 
@@ -62,8 +88,18 @@ const presenciaLlamada = (servidor: Server, salaId: string) =>
     .then((participantes) => servidor.to(canal(salaId)).emit('rtc:presencia', { salaId, participantes }))
     .catch((err) => console.error('Error emitiendo la presencia de la llamada:', err));
 
-function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Observacion) {
+function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Observacion, limitadores: Map<string, Limitador>) {
   const { uid, nombre } = socket.data as Datos;
+
+  // Pasado el límite el evento se descarta (el handler no corre) y, si trae ack, se responde RATE_LIMITED para que el cliente lo muestre.
+  socket.use(([evento, ...args], next) => {
+    const limitador = limitadores.get(evento);
+    if (!limitador) return next();
+    const { por } = limitador.regla as ReglaEvento;
+    const r = limitador.consumir(por === 'persona' ? uid : socket.id);
+    if (r.permitido) return next();
+    responder(args.at(-1), error('RATE_LIMITED', mensajeLimite(r.reinicioSeg)));
+  });
 
   socket.on('sala:unirse', async (payload: unknown, ack: unknown) => {
     const limpio = idSala(payload);
@@ -209,10 +245,13 @@ function conectar(servidor: Server, socket: Socket, vigilar: (sala: Sala) => Obs
   });
 }
 
-export function iniciarTiempoReal(server: http.Server) {
+export function iniciarTiempoReal(server: http.Server, limites: LimitesTiempoReal = LIMITES_TIEMPO_REAL) {
   // Misma regla que app.ts: sin CORS_ORIGIN no se permite ningún origen.
   const servidor = new Server(server, { maxHttpBufferSize: 64 * 1024, cors: { origin: process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()) ?? false } });
   io = servidor;
+  const limitadores = new Map(Object.entries(limites.eventos).map(([evento, regla]) => [evento, new Limitador(regla)]));
+  const conexiones = new Limitador(limites.conexiones);
+  const saltos = saltosDeProxy();
 
   const observaciones = new Map<string, Observacion>();
   const adapter = servidor.of('/').adapter;
@@ -289,10 +328,16 @@ export function iniciarTiempoReal(server: http.Server) {
 
   // io.use espera un callback síncrono: la promesa se maneja aquí.
   servidor.use((socket, next) => {
+    const ip = ipCliente(socket.handshake.headers, socket.handshake.address, saltos);
+    const r = conexiones.consumir(ip);
+    if (!r.permitido) {
+      const message = mensajeLimite(r.reinicioSeg);
+      return next(Object.assign(new Error(message), { data: { code: 'RATE_LIMITED', message } }));
+    }
     autenticar(socket, next).catch(next);
   });
 
-  servidor.on('connection', (socket) => conectar(servidor, socket, vigilar));
+  servidor.on('connection', (socket) => conectar(servidor, socket, vigilar, limitadores));
   return servidor;
 }
 
