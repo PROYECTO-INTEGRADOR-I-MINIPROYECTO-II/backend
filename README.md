@@ -64,14 +64,14 @@ Si el token falta o es inválido, o el usuario aún no tiene username, el handsh
 | servidor → cliente | `sala:presencia` | `{ salaId, usuarios: [{ uid, username, nombre, foto }] }` | al unirse, salir o desconectarse alguien |
 | servidor → cliente | `sala:actualizada` | `{ sala }` | a los participantes de la sala editada, incluido el anfitrión si está conectado |
 | servidor → cliente | `sala:eliminada` | `{ salaId }` | a los participantes de la sala eliminada, antes de retirarlos de ella |
-| cliente → servidor | `rtc:unirse` | `{ salaId, audio?, video? }` (booleanos, por defecto `false`) | ack `{ pares: [{ socketId, uid, nombre, foto, audio, video }] }` (los demás de la llamada); `FORBIDDEN` si no hizo `sala:unirse` |
-| servidor → cliente | `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto, audio, video }` | a los pares que ya estaban en la llamada |
-| cliente → servidor | `rtc:participantes` | `{ salaId }` | ack `{ participantes: [{ socketId, uid, nombre, foto, audio, video }] }`: quién está en la llamada ahora, aunque quien pregunta no se haya unido a ella; `FORBIDDEN` si no hizo `sala:unirse` |
-| servidor → cliente | `rtc:presencia` | `{ salaId, participantes: [{ socketId, uid, nombre, foto, audio, video }] }` | a **toda la sala** (no solo a la llamada) con el estado completo de la llamada, al unirse, salir o cambiar de medios alguien. Así quien no se ha unido ve quién está dentro y si comparte cámara |
+| cliente → servidor | `rtc:unirse` | `{ salaId, audio?, video?, pantalla?, ensordecido? }` (booleanos, por defecto `false`) | ack `{ pares: [{ socketId, uid, nombre, foto, audio, video, pantalla, ensordecido }] }` (los demás de la llamada); `FORBIDDEN` si no hizo `sala:unirse` |
+| servidor → cliente | `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto, audio, video, pantalla, ensordecido }` | a los pares que ya estaban en la llamada |
+| cliente → servidor | `rtc:participantes` | `{ salaId }` | ack `{ participantes: [{ socketId, uid, nombre, foto, audio, video, pantalla, ensordecido }] }`: quién está en la llamada ahora, aunque quien pregunta no se haya unido a ella; `FORBIDDEN` si no hizo `sala:unirse` |
+| servidor → cliente | `rtc:presencia` | `{ salaId, participantes: [{ socketId, uid, nombre, foto, audio, video, pantalla, ensordecido }] }` | a **toda la sala** (no solo a la llamada) con el estado completo de la llamada, al unirse, salir o cambiar de medios alguien. Así quien no se ha unido ve quién está dentro y si comparte cámara |
 | cliente → servidor | `rtc:senal` | `{ salaId, para, descripcion? , candidato? }` (exactamente uno, objeto) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`para` fuera de la llamada o payload inválido) |
 | servidor → cliente | `rtc:senal` | `{ salaId, de, descripcion? \| candidato? }` | solo al socket `para`; `de` es el `socket.id` del emisor |
-| cliente → servidor | `rtc:medios` | `{ salaId, audio, video }` (booleanos obligatorios) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (`audio`/`video` no booleanos) |
-| servidor → cliente | `rtc:medios` | `{ salaId, socketId, uid, audio, video }` | a los demás de la llamada, al cambiar micrófono/cámara |
+| cliente → servidor | `rtc:medios` | `{ salaId, audio, video, pantalla?, ensordecido? }` (`audio` y `video` obligatorios; `pantalla` y `ensordecido` por defecto `false`; todos booleanos) | ack `{ ok: true }`; `FORBIDDEN` (no hizo `rtc:unirse`), `VALIDATION_ERROR` (algún campo no booleano) |
+| servidor → cliente | `rtc:medios` | `{ salaId, socketId, uid, audio, video, pantalla, ensordecido }` | a los demás de la llamada, al cambiar micrófono, cámara, pantalla o ensordecer |
 | cliente → servidor | `rtc:salir` | `{ salaId }` | sale solo de la llamada y sigue en la sala/chat; ack `{ ok: true }`; `VALIDATION_ERROR` (campo `salaId`) |
 | servidor → cliente | `rtc:par-salio` | `{ salaId, socketId, nombre }` | a los que quedan en la llamada, al salir (`rtc:salir`, `sala:salir`, desconexión, cuenta eliminada o sala eliminada) |
 
