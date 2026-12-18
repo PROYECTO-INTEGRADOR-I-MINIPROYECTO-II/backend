@@ -137,10 +137,10 @@ Protege la API de abusos (crear cuentas en masa, listar usernames, inundar el ch
 
 | Dónde | Límite | Se cuenta por |
 |---|---|---|
-| `/api/*` (menos `/api/health`) | 300 por minuto | IP |
-| `GET /api/usernames/:username/disponible` | 60 por minuto | IP |
-| `POST /api/auth/registro` | 20 cada 15 minutos | IP |
-| Socket.IO: conexiones nuevas | 120 por minuto | IP |
+| `/api/*` (menos `/api/health`) | 1000 por minuto | IP |
+| `GET /api/usernames/:username/disponible` | 120 por minuto | IP |
+| `POST /api/auth/registro` | 30 cada 15 minutos | IP |
+| Socket.IO: conexiones nuevas | 300 por minuto | IP |
 | `mensaje:enviar` | 10 cada 10 s | persona (todas sus pestañas) |
 | `rtc:senal` | 300 cada 10 s | conexión |
 | `rtc:medios` | 30 cada 10 s | conexión |
@@ -148,8 +148,8 @@ Protege la API de abusos (crear cuentas en masa, listar usernames, inundar el ch
 
 - **HTTP:** al pasarse responde `429` `{ error: { code: 'RATE_LIMITED', message } }` con `Retry-After` (segundos). Todas las respuestas traen `RateLimit-Limit`, `RateLimit-Remaining` y `RateLimit-Reset`.
 - **Socket.IO:** el evento se descarta y el ack trae `{ error: { code: 'RATE_LIMITED', message } }`. Una conexión nueva rechazada por el límite falla el handshake con `data.code = 'RATE_LIMITED'`.
-- **IP real:** en Render hay un proxy delante, así que la IP se toma de `X-Forwarded-For` contando desde el final según `PROXIES_CONFIABLES` (lo que escriba el cliente no cuenta). Si el valor no coincide con la infraestructura, muchos usuarios se contarían como uno: comprobarlo tras desplegar.
-- **Probarlo** contra un servidor en marcha: `node scripts/probar-limites.mjs <url-de-la-api>` (hace 70 consultas de username y espera ver el 429 en la 61; esa IP queda bloqueada en esa ruta hasta un minuto después).
+- **IP real:** Render va detrás de Cloudflare, que escribe la IP de la visita en `CF-Connecting-IP` (una sola IP); se usa esa primero. Si falta, se toma la de `X-Forwarded-For` contando desde el final según `PROXIES_CONFIABLES` (lo que escriba el cliente no cuenta). En local no se confía en ninguna de las dos cabeceras. Si ambas fallaran, muchos usuarios se contarían como uno: comprobarlo tras desplegar con `scripts/probar-limites.mjs` desde dos redes distintas (cada una debe tener su propio contador).
+- **Probarlo** contra un servidor en marcha: `node scripts/probar-limites.mjs <url-de-la-api>` (lee el límite de la cabecera `RateLimit-Limit`, hace unas 10 consultas de más y espera ver el 429 justo después del límite; esa IP queda bloqueada en esa ruta hasta un minuto después).
 
 ## Variables de entorno
 
@@ -158,6 +158,8 @@ Protege la API de abusos (crear cuentas en masa, listar usernames, inundar el ch
 | `PORT` | Puerto (por defecto 3000) |
 | `CORS_ORIGIN` | Orígenes permitidos separados por coma (por defecto `*`) |
 | `PROXIES_CONFIABLES` | Cuántos proxies hay delante del servicio, para saber la IP real de cada cliente en el límite de peticiones. Por defecto `1` en Render (que define `RENDER`) y `0` en local. Con `0` se ignora `X-Forwarded-For` |
+| `CONFIAR_CLOUDFLARE` | `1` o `0`: usar `CF-Connecting-IP` como IP del cliente. Por defecto `1` en Render y `0` en local (donde cualquiera podría escribir esa cabecera) |
+| `LIMITE_GENERAL_POR_MIN`, `LIMITE_REGISTRO_POR_15MIN`, `LIMITE_USERNAME_POR_MIN`, `LIMITE_CONEXIONES_POR_MIN` | Cambian los límites por IP de la tabla anterior (enteros positivos; por defecto 1000, 30, 120 y 300). Útiles en una red compartida, como la universidad o una demo |
 | `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST` | Solo pruebas/desarrollo con emuladores (no requieren credencial) |
 | `FIREBASE_SERVICE_ACCOUNT` | JSON de la service account en base64: `base64 -w0 service-account.json` |
 

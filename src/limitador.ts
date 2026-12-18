@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { AppError } from './errors';
@@ -47,9 +48,16 @@ export class Limitador {
 /**
  * IP de quien hizo la petición. Detrás de `saltos` proxies de confianza (Render), la IP real es la que ese proxy anotó en X-Forwarded-For,
  * contando desde el final: lo que el cliente escriba antes no cuenta, así que no se puede falsear. Sin proxy (`saltos` 0) se ignora la cabecera.
+ * Render va detrás de Cloudflare, que siempre escribe la IP de la visita en `CF-Connecting-IP` (una sola IP, sin listas): con `cloudflare`
+ * se usa esa primero, porque en X-Forwarded-For lo que queda al final puede ser una IP de Cloudflare y no la de la persona.
  */
-export function ipCliente(cabeceras: IncomingHttpHeaders, direccion: string | undefined, saltos: number): string {
+export function ipCliente(cabeceras: IncomingHttpHeaders, direccion: string | undefined, saltos: number, cloudflare = false): string {
   if (saltos > 0) {
+    if (cloudflare) {
+      const cf = cabeceras['cf-connecting-ip'];
+      const ip = (Array.isArray(cf) ? cf[0] : cf)?.trim();
+      if (ip && isIP(ip)) return ip;
+    }
     const crudo = cabeceras['x-forwarded-for'];
     const lista = (Array.isArray(crudo) ? crudo.join(',') : (crudo ?? '')).split(',').map((s) => s.trim()).filter(Boolean);
     const ip = lista[lista.length - saltos];
@@ -57,6 +65,18 @@ export function ipCliente(cabeceras: IncomingHttpHeaders, direccion: string | un
   }
   return direccion ?? 'desconocida';
 }
+
+/** ¿Se confía en `CF-Connecting-IP`? `CONFIAR_CLOUDFLARE=1|0`; por defecto sí en Render (siempre pasa por Cloudflare) y no en local, donde cualquiera podría escribirla. */
+export const confiarCloudflare = () => {
+  const v = process.env.CONFIAR_CLOUDFLARE;
+  return v === undefined ? Boolean(process.env.RENDER) : v === '1' || v === 'true';
+};
+
+/** Un entero positivo de una variable de entorno, o `porDefecto` si falta o no es válido. Permite subir o bajar un límite sin redesplegar. */
+export const enteroDeEntorno = (nombre: string, porDefecto: number): number => {
+  const n = Number(process.env[nombre]);
+  return Number.isInteger(n) && n > 0 ? n : porDefecto;
+};
 
 /** Cuántos proxies de confianza hay delante: `PROXIES_CONFIABLES`, o 1 en Render (que lo define como `RENDER`) y 0 en local. */
 export const saltosDeProxy = () => {
@@ -71,7 +91,7 @@ export function limitarPorIp(regla: Regla, saltos: number, omitir: (req: Request
   const limitador = new Limitador(regla);
   return (req: Request, res: Response, next: NextFunction) => {
     if (omitir(req)) return next();
-    const r = limitador.consumir(ipCliente(req.headers, req.socket.remoteAddress, saltos));
+    const r = limitador.consumir(ipCliente(req.headers, req.socket.remoteAddress, saltos, confiarCloudflare()));
     res.setHeader('RateLimit-Limit', String(regla.max));
     res.setHeader('RateLimit-Remaining', String(r.restante));
     res.setHeader('RateLimit-Reset', String(r.reinicioSeg));

@@ -3,7 +3,7 @@ import { Server, type Socket } from 'socket.io';
 import { getAuthAdmin } from './config/firebase';
 import { getSala, guardarMensaje, observarSala, type Sala } from './repositories/rooms.repository';
 import { getPerfil } from './repositories/users.repository';
-import { ipCliente, Limitador, mensajeLimite, saltosDeProxy, type Regla } from './limitador';
+import { confiarCloudflare, enteroDeEntorno, ipCliente, Limitador, mensajeLimite, saltosDeProxy, type Regla } from './limitador';
 import { historial, rolEnSala } from './services/rooms.service';
 import { ID_SALA } from './validaciones';
 
@@ -41,7 +41,7 @@ export const LIMITES_TIEMPO_REAL: LimitesTiempoReal = {
     'rtc:salir': { max: 20, ventanaMs: DIEZ_S, por: 'conexion' },
     'rtc:participantes': { max: 20, ventanaMs: DIEZ_S, por: 'conexion' },
   },
-  conexiones: { max: 120, ventanaMs: 60_000 },
+  conexiones: { max: enteroDeEntorno('LIMITE_CONEXIONES_POR_MIN', 300), ventanaMs: 60_000 },
 };
 
 let io: Server | undefined;
@@ -328,7 +328,7 @@ export function iniciarTiempoReal(server: http.Server, limites: LimitesTiempoRea
 
   // io.use espera un callback síncrono: la promesa se maneja aquí.
   servidor.use((socket, next) => {
-    const ip = ipCliente(socket.handshake.headers, socket.handshake.address, saltos);
+    const ip = ipCliente(socket.handshake.headers, socket.handshake.address, saltos, confiarCloudflare());
     const r = conexiones.consumir(ip);
     if (!r.permitido) {
       const message = mensajeLimite(r.reinicioSeg);

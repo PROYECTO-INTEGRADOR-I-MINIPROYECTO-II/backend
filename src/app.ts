@@ -2,7 +2,7 @@ import cors from 'cors';
 import express, { NextFunction, Request, Response } from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { AppError } from './errors';
-import { limitarPorIp, saltosDeProxy, type Regla } from './limitador';
+import { enteroDeEntorno, limitarPorIp, saltosDeProxy, type Regla } from './limitador';
 import openapi from './openapi.json';
 import authRoutes from './routes/auth.routes';
 import baseRoutes from './routes/base.routes';
@@ -19,10 +19,12 @@ export interface LimitesHttp {
   /** Saber si un username está libre se puede usar para listar usuarios. */
   username: Regla;
 }
+// Por IP. Se pueden cambiar con variables de entorno (LIMITE_GENERAL_POR_MIN, LIMITE_REGISTRO_POR_15MIN, LIMITE_USERNAME_POR_MIN) sin tocar el código:
+// en una red compartida (la universidad, una demo) varias personas salen con la misma IP y comparten el contador.
 export const LIMITES_HTTP: LimitesHttp = {
-  general: { max: 300, ventanaMs: 60_000 },
-  registro: { max: 20, ventanaMs: 15 * 60_000 },
-  username: { max: 60, ventanaMs: 60_000 },
+  general: { max: enteroDeEntorno('LIMITE_GENERAL_POR_MIN', 1000), ventanaMs: 60_000 },
+  registro: { max: enteroDeEntorno('LIMITE_REGISTRO_POR_15MIN', 30), ventanaMs: 15 * 60_000 },
+  username: { max: enteroDeEntorno('LIMITE_USERNAME_POR_MIN', 120), ventanaMs: 60_000 },
 };
 
 export function crearApp(limites: LimitesHttp = LIMITES_HTTP) {

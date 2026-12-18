@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { crearApp } from '../src/app';
-import { ipCliente, Limitador } from '../src/limitador';
+import { confiarCloudflare, enteroDeEntorno, ipCliente, Limitador } from '../src/limitador';
 
 describe('Limitador', () => {
   it('permite hasta el máximo por clave y bloquea el resto hasta que acaba la ventana', () => {
@@ -36,6 +36,15 @@ describe('ipCliente', () => {
   });
   it('con dos proxies toma la penúltima entrada', () => {
     expect(ipCliente({ 'x-forwarded-for': '2.2.2.2, 3.3.3.3' }, '10.0.0.1', 2)).toBe('2.2.2.2');
+  });
+  it('con Cloudflare usa CF-Connecting-IP antes que X-Forwarded-For (que puede terminar en una IP de Cloudflare)', () => {
+    expect(ipCliente({ 'cf-connecting-ip': '8.8.4.4', 'x-forwarded-for': '8.8.4.4, 172.70.1.1' }, '10.0.0.1', 1, true)).toBe('8.8.4.4');
+    expect(ipCliente({ 'cf-connecting-ip': '2001:db8::1', 'x-forwarded-for': '1.1.1.1' }, '10.0.0.1', 1, true)).toBe('2001:db8::1');
+  });
+  it('ignora CF-Connecting-IP si no se confía en Cloudflare, no es una IP o no hay proxy', () => {
+    expect(ipCliente({ 'cf-connecting-ip': '6.6.6.6', 'x-forwarded-for': '2.2.2.2' }, '10.0.0.1', 1, false)).toBe('2.2.2.2');
+    expect(ipCliente({ 'cf-connecting-ip': 'no-es-ip', 'x-forwarded-for': '2.2.2.2' }, '10.0.0.1', 1, true)).toBe('2.2.2.2');
+    expect(ipCliente({ 'cf-connecting-ip': '6.6.6.6' }, '9.9.9.9', 0, true)).toBe('9.9.9.9');
   });
   it('si falta la cabecera usa la dirección de la conexión', () => {
     expect(ipCliente({}, '9.9.9.9', 1)).toBe('9.9.9.9');
@@ -93,6 +102,37 @@ describe('límite de peticiones HTTP', () => {
       await request(app).get('/api/nada').set('X-Forwarded-For', '2.2.2.2').expect(401);
     } finally {
       delete process.env.PROXIES_CONFIABLES;
+    }
+  });
+});
+
+describe('configuración por entorno', () => {
+  it('enteroDeEntorno acepta enteros positivos y si no, usa el valor por defecto', () => {
+    process.env.LIMITE_PRUEBA = '500';
+    expect(enteroDeEntorno('LIMITE_PRUEBA', 10)).toBe(500);
+    for (const malo of ['0', '-3', '2.5', 'abc', '']) {
+      process.env.LIMITE_PRUEBA = malo;
+      expect(enteroDeEntorno('LIMITE_PRUEBA', 10)).toBe(10);
+    }
+    delete process.env.LIMITE_PRUEBA;
+    expect(enteroDeEntorno('LIMITE_PRUEBA', 10)).toBe(10);
+  });
+
+  it('confiarCloudflare: por defecto solo en Render, y CONFIAR_CLOUDFLARE manda', () => {
+    const antes = { r: process.env.RENDER, c: process.env.CONFIAR_CLOUDFLARE };
+    delete process.env.RENDER;
+    delete process.env.CONFIAR_CLOUDFLARE;
+    expect(confiarCloudflare()).toBe(false);
+    process.env.RENDER = 'true';
+    expect(confiarCloudflare()).toBe(true);
+    process.env.CONFIAR_CLOUDFLARE = '0';
+    expect(confiarCloudflare()).toBe(false);
+    process.env.RENDER = '';
+    process.env.CONFIAR_CLOUDFLARE = '1';
+    expect(confiarCloudflare()).toBe(true);
+    for (const [k, v] of [['RENDER', antes.r], ['CONFIAR_CLOUDFLARE', antes.c]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
     }
   });
 });
