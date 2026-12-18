@@ -3,7 +3,7 @@
   "info": {
     "title": "Synk API",
     "version": "0.1.0",
-    "description": "API de Synk (salas de estudio)\n\n### Socket.IO\n\nEl servicio de tiempo real recibe `auth: { token }` con un ID token de Firebase. En una reconexión, el cliente vuelve a emitir `sala:unirse`; la respuesta incluye el historial reciente.\n\n| Evento | Datos | Destino |\n| --- | --- | --- |\n| `sala:unirse` | `{ id }` | Servidor. Ack `{ sala, rol, mensajes, hayMas }` |\n| `sala:salir` | `{ id }` | Servidor. Ack `{ ok: true }` |\n| `mensaje:enviar` | `{ salaId, texto }` | Servidor. Ack `{ mensaje }` tras guardar en Firestore |\n| `mensaje:nuevo` | `{ id, salaId, uid, autor, texto, creado }` | Participantes de la sala, incluido el emisor |\n| `sala:presencia` | `{ salaId, usuarios: [{ uid, username, nombre, foto }] }` | Participantes de la sala |\n| `sala:actualizada` | `{ sala }` | Participantes de la sala editada |\n| `sala:eliminada` | `{ salaId }` | Participantes de la sala, antes de retirarlos de ella |\n| `rtc:unirse` | `{ salaId, audio?, video?, pantalla? }` (booleanos, por defecto `false`) | Servidor (exige `sala:unirse` previo). Ack `{ pares: [{ socketId, uid, nombre, foto, audio, video, pantalla }] }` |\n| `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto, audio, video, pantalla }` | Pares que ya estaban en la llamada |\n| `rtc:senal` | Cliente: `{ salaId, para, descripcion? , candidato? }` (solo uno). Servidor: `{ salaId, de, descripcion? \\| candidato? }` | Servidor la reenvía al socket `para`. Ack `{ ok: true }` |\n| `rtc:medios` | Cliente: `{ salaId, audio, video, pantalla? }` (booleanos; `audio` y `video` obligatorios, `pantalla` por defecto `false`; ack `{ ok: true }`). Compartir pantalla reemplaza la pista de video en la conexión existente (replaceTrack), sin nueva oferta: el cliente solo avisa con `rtc:medios { pantalla: true/false }`. Servidor: `{ salaId, socketId, uid, audio, video, pantalla }` | Servidor: los demás de la llamada |\n| `rtc:participantes` | `{ salaId }` (exige `sala:unirse`). Ack `{ participantes: [{ socketId, uid, nombre, foto, audio, video, pantalla }] }` | Servidor. Quién está en la llamada ahora mismo, aunque quien pregunta no se haya unido a ella |\n| `rtc:presencia` | `{ salaId, participantes: [{ socketId, uid, nombre, foto, audio, video, pantalla }] }` | Todos los de la sala, también quien no se unió a la llamada. Se emite al unirse, salir o cambiar de medios alguien |\n| `rtc:salir` | `{ salaId }` | Servidor. Sale solo de la llamada y sigue en la sala. Ack `{ ok: true }` |\n| `rtc:par-salio` | `{ salaId, socketId, nombre }` | Pares que quedan en la llamada |\n\nLos errores de los eventos llegan en el ack como `{ error: { code, message, campo? } }`."
+    "description": "API de Synk (salas de estudio)\n\n### Socket.IO\n\nEl servicio de tiempo real recibe `auth: { token }` con un ID token de Firebase. En una reconexión, el cliente vuelve a emitir `sala:unirse`; la respuesta incluye el historial reciente.\n\n| Evento | Datos | Destino |\n| --- | --- | --- |\n| `sala:unirse` | `{ id }` | Servidor. Ack `{ sala, rol, mensajes, hayMas }` |\n| `sala:salir` | `{ id }` | Servidor. Ack `{ ok: true }` |\n| `mensaje:enviar` | `{ salaId, texto }` | Servidor. Ack `{ mensaje }` tras guardar en Firestore |\n| `mensaje:nuevo` | `{ id, salaId, uid, autor, texto, creado }` | Participantes de la sala, incluido el emisor |\n| `sala:presencia` | `{ salaId, usuarios: [{ uid, username, nombre, foto }] }` | Participantes de la sala |\n| `sala:actualizada` | `{ sala }` | Participantes de la sala editada |\n| `sala:eliminada` | `{ salaId }` | Participantes de la sala, antes de retirarlos de ella |\n| `rtc:unirse` | `{ salaId, audio?, video?, pantalla? }` (booleanos, por defecto `false`) | Servidor (exige `sala:unirse` previo). Ack `{ pares: [{ socketId, uid, nombre, foto, audio, video, pantalla }] }` |\n| `rtc:par-nuevo` | `{ salaId, socketId, uid, nombre, foto, audio, video, pantalla }` | Pares que ya estaban en la llamada |\n| `rtc:senal` | Cliente: `{ salaId, para, descripcion? , candidato? }` (solo uno). Servidor: `{ salaId, de, descripcion? \\| candidato? }` | Servidor la reenvía al socket `para`. Ack `{ ok: true }` |\n| `rtc:medios` | Cliente: `{ salaId, audio, video, pantalla? }` (booleanos; `audio` y `video` obligatorios, `pantalla` por defecto `false`; ack `{ ok: true }`). Compartir pantalla reemplaza la pista de video en la conexión existente (replaceTrack), sin nueva oferta: el cliente solo avisa con `rtc:medios { pantalla: true/false }`. Servidor: `{ salaId, socketId, uid, audio, video, pantalla }` | Servidor: los demás de la llamada |\n| `rtc:participantes` | `{ salaId }` (exige `sala:unirse`). Ack `{ participantes: [{ socketId, uid, nombre, foto, audio, video, pantalla }] }` | Servidor. Quién está en la llamada ahora mismo, aunque quien pregunta no se haya unido a ella |\n| `rtc:presencia` | `{ salaId, participantes: [{ socketId, uid, nombre, foto, audio, video, pantalla }] }` | Todos los de la sala, también quien no se unió a la llamada. Se emite al unirse, salir o cambiar de medios alguien |\n| `rtc:salir` | `{ salaId }` | Servidor. Sale solo de la llamada y sigue en la sala. Ack `{ ok: true }` |\n| `rtc:par-salio` | `{ salaId, socketId, nombre }` | Pares que quedan en la llamada |\n\nLos errores de los eventos llegan en el ack como `{ error: { code, message, campo? } }`.\n\n### Límite de peticiones\n\nPor IP: 300 por minuto en /api (no cuenta /api/health), 60 por minuto en la consulta de username y 20 cada 15 minutos para crear cuenta. Al pasarse, `429 RATE_LIMITED` con `Retry-After`. En Socket.IO cada evento tiene su límite (p. ej. 10 mensajes cada 10 s por persona) y, al pasarse, el ack trae `{ error: { code: 'RATE_LIMITED' } }`."
   },
   "paths": {
     "/api/health": {
@@ -62,6 +62,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "description": "Firestore no disponible",
@@ -129,6 +132,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
           }
@@ -190,6 +196,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
@@ -331,6 +340,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
           }
@@ -352,6 +364,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
@@ -470,6 +485,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
           }
@@ -526,6 +544,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         }
       }
@@ -576,6 +597,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
@@ -657,6 +681,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
@@ -785,6 +812,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
           }
@@ -887,6 +917,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
@@ -998,6 +1031,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
           }
@@ -1068,6 +1104,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
@@ -1213,6 +1252,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/components/responses/DbUnavailable"
           }
@@ -1288,6 +1330,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         }
       }
@@ -1457,6 +1502,30 @@
               "error": {
                 "code": "DB_UNAVAILABLE",
                 "message": "No pudimos conectar con la base de datos. Intenta de nuevo en unos segundos."
+              }
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Demasiadas peticiones desde la misma IP en poco tiempo. Espera `Retry-After` segundos. Todas las respuestas de /api (salvo /api/health) traen `RateLimit-Limit`, `RateLimit-Remaining` y `RateLimit-Reset`.",
+        "headers": {
+          "Retry-After": {
+            "description": "Segundos que hay que esperar",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "RATE_LIMITED",
+                "message": "Demasiadas peticiones. Espera 42 s e inténtalo de nuevo."
               }
             }
           }

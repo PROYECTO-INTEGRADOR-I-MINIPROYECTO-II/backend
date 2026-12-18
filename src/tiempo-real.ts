@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
-import { desconectarUsuario, iniciarTiempoReal } from './realtime';
+import { desconectarUsuario, iniciarTiempoReal, type LimitesTiempoReal } from './realtime';
 
 const tokenValido = (recibido: unknown) => {
   const esperado = process.env.INTERNO_TOKEN;
@@ -15,7 +15,7 @@ const json = (res: http.ServerResponse, status: number, cuerpo: unknown) => {
 };
 
 // Servidor del servicio de tiempo real: salud, endpoint interno para la API y socket.io.
-export function crearServidorTiempoReal() {
+export function crearServidorTiempoReal(limites?: LimitesTiempoReal) {
   const server = http.createServer((req, res) => {
     const { method } = req;
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
@@ -32,7 +32,7 @@ export function crearServidorTiempoReal() {
     desconectarUsuario(uid);
     res.writeHead(204).end();
   });
-  iniciarTiempoReal(server);
+  iniciarTiempoReal(server, limites);
   return server;
 }
 
