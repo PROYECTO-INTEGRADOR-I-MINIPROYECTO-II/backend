@@ -1,6 +1,6 @@
 // Prueba rápida del límite de peticiones contra un servidor en marcha (local o desplegado):
 //   node scripts/probar-limites.mjs http://localhost:3000
-// Hace 70 consultas seguidas de «¿está libre este username?» (límite: 60 por minuto y por IP), muestra cuántas pasaron, cuándo empezó el 429 y qué
+// Hace 70 consultas seguidas de “¿está libre este username?” (límite: 60 por minuto y por IP), muestra cuántas pasaron, cuándo empezó el 429 y qué
 // cabeceras trae, y confirma que /api/health sigue respondiendo. Ojo: al pasarse, esa IP queda bloqueada en esa ruta hasta un minuto después.
 const base = (process.argv[2] ?? 'http://localhost:3000').replace(/\/$/, '');
 const estados = {};
